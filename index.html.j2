@@ -1,0 +1,145 @@
+{# index.html.j2 : server status page (Ansible + Nginx/Apache) #}
+{% set title = site_title | default('Server status') %}
+{% set env = app_env | default('development') %}
+{% set mem_total = ansible_facts['memtotal_mb'] | default(0) | int %}
+{% set mem_free = ansible_facts['memfree_mb'] | default(0) | int %}
+{% set mem_pct = ((mem_total - mem_free) * 100 / mem_total) | round | int if mem_total else 0 %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} | {{ inventory_hostname }}</title>
+  <style>
+    :root {
+      --bg: #eef2f3; --surface: #ffffff; --text: #16262e; --muted: #5b6f78;
+      --line: #c9d5d9; --accent: #0b6e75;
+      --env: {{ {'production': '#a3202e', 'staging': '#8a5a00'}.get(env, '#1f6f43') }};
+      color-scheme: light dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0f1a1f; --surface: #172530; --text: #e3edf0; --muted: #93a8b1; --line: #2c404b; --accent: #5cc4c9; }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, sans-serif; }
+    header { background: var(--env); color: #fff; padding: 2.5rem 1rem; }
+    .wrap { max-width: 62rem; margin: 0 auto; }
+    h1 { font-size: clamp(1.8rem, 6vw, 3.2rem); line-height: 1.15; overflow-wrap: anywhere; }
+    main { padding: 2rem 1rem; }
+    section { margin-bottom: 2.5rem; }
+    h2 { font-size: 1.3rem; margin-bottom: .75rem; color: var(--accent); }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: .65rem 1rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    tr:last-child > * { border-bottom: 0; }
+    th { font-weight: 600; white-space: nowrap; }
+    tbody th { width: 14rem; color: var(--muted); }
+    meter { width: 100%; max-width: 20rem; height: 1rem; }
+    a { color: var(--accent); }
+    a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .empty { padding: 1rem; color: var(--muted); }
+    footer { padding: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <h1>{{ ansible_facts['hostname'] | default(inventory_hostname) }}</h1>
+      <p>{{ title }}. This is a {{ env }} server.</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section>
+      <h2>System</h2>
+      <div class="panel">
+        <table>
+          <tbody>
+            <tr><th scope="row">Operating system</th><td>{{ ansible_facts['distribution'] | default('Unknown') }} {{ ansible_facts['distribution_version'] | default('') }}</td></tr>
+            <tr><th scope="row">Kernel</th><td>{{ ansible_facts['kernel'] | default('Unknown') }}</td></tr>
+            <tr><th scope="row">Architecture</th><td>{{ ansible_facts['architecture'] | default('Unknown') }}</td></tr>
+            <tr><th scope="row">IP address</th><td>{{ ansible_facts['default_ipv4']['address'] | default('Not available') }}</td></tr>
+            <tr><th scope="row">CPU cores</th><td>{{ ansible_facts['processor_vcpus'] | default('Unknown') }}</td></tr>
+            <tr>
+              <th scope="row">Memory in use</th>
+              <td>
+                <meter min="0" max="100" high="85" value="{{ mem_pct }}"></meter>
+                <div>{{ mem_pct }}% of {{ mem_total }} MB</div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Disks</h2>
+      <div class="panel">
+        {% if ansible_facts['mounts'] | default([]) %}
+        <table>
+          <thead><tr><th>Mount</th><th>Filesystem</th><th>Size</th><th>Free</th></tr></thead>
+          <tbody>
+            {% for m in ansible_facts['mounts'] | sort(attribute='mount') %}
+            <tr>
+              <td>{{ m.mount }}</td>
+              <td>{{ m.fstype }}</td>
+              <td>{{ m.size_total | default(0) | filesizeformat(true) }}</td>
+              <td>{{ m.size_available | default(0) | filesizeformat(true) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <p class="empty">No disk information. Enable gather_facts in your playbook.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    <section>
+      <h2>Services</h2>
+      <div class="panel">
+        {% if app_services | default([]) %}
+        <table>
+          <thead><tr><th>Name</th><th>Port</th><th>Description</th></tr></thead>
+          <tbody>
+            {% for s in app_services %}
+            <tr>
+              <td>{% if s.url is defined %}<a href="{{ s.url | e }}">{{ s.name | e }}</a>{% else %}{{ s.name | e }}{% endif %}</td>
+              <td>{{ s.port | default('Not set') }}</td>
+              <td>{{ s.description | default('') | e }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <p class="empty">No services listed. Add them to the app_services variable.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    {% if groups is defined and group_names | default([]) %}
+    <section>
+      <h2>Servers in the same groups</h2>
+      <div class="panel">
+        <table>
+          <thead><tr><th>Group</th><th>Hosts</th></tr></thead>
+          <tbody>
+            {% for g in group_names | sort %}
+            <tr><td>{{ g }}</td><td>{{ groups[g] | sort | join(', ') }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {% endif %}
+  </main>
+
+  <footer>
+    <div class="wrap">
+      Managed by Ansible. Manual changes to this file will be overwritten.
+      Contact: {{ admin_email | default('admin@example.com') }}.
+      Last generated: {{ ansible_facts['date_time']['iso8601'] | default('unknown') }}
+    </div>
+  </footer>
+</body>
+</html>
