@@ -1,0 +1,24 @@
+---
+- name: Deploy my portfolio website
+  hosts: all
+  become: true
+
+  vars:
+    student_name: "Dileep"
+    skills:
+      - Linux
+      - Ansible
+      - Nginx
+
+  tasks:
+    - name: Make sure Nginx is running
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+    - name: Deploy portfolio page
+      ansible.builtin.template:
+        src: index.html.j2
+        dest: /usr/share/nginx/html/index.html
+        mode: "0644"
